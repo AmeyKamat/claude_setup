@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+const { execFileSync } = require("child_process");
+const os = require("os");
+const path = require("path");
+
+const WARN_AT = 60;
+const BAR_WIDTH = 10;
+const RED = "\x1b[31m";
+const RESET = "\x1b[0m";
+
+let input = "";
+process.stdin.on("data", (chunk) => (input += chunk));
+process.stdin.on("end", () => process.stdout.write(render(parse(input))));
+
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+function currentDir(data) {
+  return data.workspace?.current_dir ?? data.cwd ?? process.cwd();
+}
+
+function git(dir, args) {
+  try {
+    return execFileSync("git", ["-C", dir, ...args], {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return null;
+  }
+}
+
+function abbreviateHome(dir) {
+  const home = os.homedir();
+  return dir.startsWith(home) ? dir.replace(home, "~") : dir;
+}
+
+function modelPart(data) {
+  const name = data.model?.display_name ?? data.model?.id ?? "unknown model";
+  return `🤖 ${name}`;
+}
+
+function cwdPart(data) {
+  return `📁 ${abbreviateHome(currentDir(data))}`;
+}
+
+function repoPart(data) {
+  const dir = currentDir(data);
+  const root = git(dir, ["rev-parse", "--show-toplevel"]);
+  if (!root) return null;
+  const name = path.basename(root);
+  const branch = git(dir, ["branch", "--show-current"]);
+  return branch ? `⎇ ${name} (${branch})` : `⎇ ${name}`;
+}
+
+function progressBar(pct) {
+  const filled = Math.round((pct / 100) * BAR_WIDTH);
+  return "█".repeat(filled) + "░".repeat(BAR_WIDTH - filled);
+}
+
+function contextPart(data) {
+  const used = data.context_window?.used_percentage;
+  if (used == null) return "🧠 –";
+  const pct = Math.min(100, Math.max(0, Math.round(used)));
+  const text = `🧠 ${progressBar(pct)} ${pct}%`;
+  if (pct < WARN_AT) return text;
+  return `${RED}⚠ ${text} – consider /compact or a new session${RESET}`;
+}
+
+function costPart(data) {
+  const cost = data.cost?.total_cost_usd;
+  if (cost == null) return null;
+  return `💲 $${cost.toFixed(2)}`;
+}
+
+function formatDuration(ms) {
+  const totalMinutes = Math.floor(ms / 60000);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = String(totalMinutes % 60).padStart(2, "0");
+  return `${hours}h ${minutes}m`;
+}
+
+function durationPart(data) {
+  const ms = data.cost?.total_duration_ms;
+  if (ms == null) return null;
+  return `⏱ ${formatDuration(ms)}`;
+}
+
+function render(data) {
+  const parts = [
+    modelPart(data),
+    cwdPart(data),
+    repoPart(data),
+    contextPart(data),
+    costPart(data),
+    durationPart(data),
+  ];
+  return parts.filter(Boolean).join(" │ ");
+}
