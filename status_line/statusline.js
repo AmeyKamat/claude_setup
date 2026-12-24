@@ -4,6 +4,7 @@ const os = require("os");
 const path = require("path");
 
 const WARN_AT = 60;
+const QUOTA_WARN_AT = 80;
 const BAR_WIDTH = 10;
 const RED = "\x1b[31m";
 const RESET = "\x1b[0m";
@@ -87,12 +88,28 @@ function durationPart(data) {
   return `⏱ ${formatDuration(ms)}`;
 }
 
-function quotaPart(label, limit) {
+function elapsedPercent(resetsAt, windowHours) {
+  if (resetsAt == null) return null;
+  const remaining = resetsAt - Date.now() / 1000;
+  const pct = 100 * (1 - remaining / (windowHours * 3600));
+  return Math.min(100, Math.max(0, pct));
+}
+
+function paceBar(pct, ideal) {
+  const bar = progressBar(Math.min(100, pct));
+  if (ideal == null) return bar;
+  const at = Math.min(BAR_WIDTH - 1, Math.floor((ideal / 100) * BAR_WIDTH));
+  return bar.slice(0, at) + "┃" + bar.slice(at + 1);
+}
+
+function quotaPart(label, limit, windowHours) {
   const used = limit?.used_percentage;
   if (used == null) return null;
   const pct = Math.round(used);
-  const text = `${label} ${progressBar(Math.min(100, pct))} ${pct}%`;
-  return pct < WARN_AT ? text : `${RED}${text}${RESET}`;
+  const ideal = elapsedPercent(limit.resets_at, windowHours);
+  const text = `${label} ${paceBar(pct, ideal)} ${pct}%`;
+  const over = pct > QUOTA_WARN_AT || (ideal != null && pct > ideal);
+  return over ? `${RED}${text}${RESET}` : text;
 }
 
 function render(data) {
@@ -101,8 +118,8 @@ function render(data) {
     cwdPart(data),
     repoPart(data),
     contextPart(data),
-    quotaPart("5h", data.rate_limits?.five_hour),
-    quotaPart("7d", data.rate_limits?.seven_day),
+    quotaPart("5h", data.rate_limits?.five_hour, 5),
+    quotaPart("7d", data.rate_limits?.seven_day, 7 * 24),
     durationPart(data),
   ];
   return parts.filter(Boolean).join(" │ ");
