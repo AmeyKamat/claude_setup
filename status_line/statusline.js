@@ -73,12 +73,6 @@ function contextPart(data) {
   return `${RED}⚠ ${text} – consider /compact or a new session${RESET}`;
 }
 
-function costPart(data) {
-  const cost = data.cost?.total_cost_usd;
-  if (cost == null) return null;
-  return `💲 $${cost.toFixed(2)}`;
-}
-
 function formatDuration(ms) {
   const totalMinutes = Math.floor(ms / 60000);
   if (totalMinutes < 60) return `${totalMinutes}m`;
@@ -93,13 +87,22 @@ function durationPart(data) {
   return `⏱ ${formatDuration(ms)}`;
 }
 
+function quotaPart(label, limit) {
+  const used = limit?.used_percentage;
+  if (used == null) return null;
+  const pct = Math.round(used);
+  const text = `${label} ${progressBar(Math.min(100, pct))} ${pct}%`;
+  return pct < WARN_AT ? text : `${RED}${text}${RESET}`;
+}
+
 function render(data) {
   const parts = [
     modelPart(data),
     cwdPart(data),
     repoPart(data),
     contextPart(data),
-    costPart(data),
+    quotaPart("5h", data.rate_limits?.five_hour),
+    quotaPart("7d", data.rate_limits?.seven_day),
     durationPart(data),
   ];
   return parts.filter(Boolean).join(" │ ");
