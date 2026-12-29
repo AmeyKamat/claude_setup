@@ -1,11 +1,12 @@
 # claude_setup
 
-My Claude Code setup: a status line script and global CLAUDE.md instructions.
+My Claude Code setup: a status line script, global CLAUDE.md instructions and the software-factory skill.
 The files live in this repo and are symlinked into `~/.claude`, so editing them here updates Claude Code.
 
 ```
 status_line/statusline.js   -> status line shown in Claude Code
 claude_md/CLAUDE.md         -> global instructions for every project
+skills/software-factory     -> skill that takes a mission to tested software with a team of agents
 ```
 
 ## Requirements
@@ -13,6 +14,7 @@ claude_md/CLAUDE.md         -> global instructions for every project
 - Claude Code
 - Git
 - Node.js (used by the status line script; no extra packages needed)
+- Python 3 (used by the software-factory dashboard)
 
 ## Setup on a new system
 
@@ -23,10 +25,10 @@ claude_md/CLAUDE.md         -> global instructions for every project
    git clone https://github.com/AmeyKamat/claude_setup.git /Users/amey/ask/repositories/claude_setup
    ```
 
-2. Create the Claude config folder if it doesn't exist:
+2. Create the Claude config folders if they don't exist:
 
    ```sh
-   mkdir -p ~/.claude
+   mkdir -p ~/.claude/skills
    ```
 
 3. Symlink the files into `~/.claude`:
@@ -35,6 +37,7 @@ claude_md/CLAUDE.md         -> global instructions for every project
    REPO=/Users/amey/ask/repositories/claude_setup
    ln -sf "$REPO/status_line/statusline.js" ~/.claude/statusline.js
    ln -sf "$REPO/claude_md/CLAUDE.md" ~/.claude/CLAUDE.md
+   ln -sfn "$REPO/skills/software-factory" ~/.claude/skills/software-factory
    ```
 
    If a real file already exists at either path, back it up or delete it first, otherwise `ln` will not replace it. `ln -sf` replaces an existing symlink.
