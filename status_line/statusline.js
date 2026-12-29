@@ -4,6 +4,7 @@ const os = require("os");
 const path = require("path");
 
 const WARN_AT = 60;
+const QUOTA_WARN_AT = 80;
 const BAR_WIDTH = 10;
 const RED = "\x1b[31m";
 const RESET = "\x1b[0m";
@@ -73,12 +74,6 @@ function contextPart(data) {
   return `${RED}⚠ ${text} – consider /compact or a new session${RESET}`;
 }
 
-function costPart(data) {
-  const cost = data.cost?.total_cost_usd;
-  if (cost == null) return null;
-  return `💲 $${cost.toFixed(2)}`;
-}
-
 function formatDuration(ms) {
   const totalMinutes = Math.floor(ms / 60000);
   if (totalMinutes < 60) return `${totalMinutes}m`;
@@ -93,13 +88,38 @@ function durationPart(data) {
   return `⏱ ${formatDuration(ms)}`;
 }
 
+function elapsedPercent(resetsAt, windowHours) {
+  if (resetsAt == null) return null;
+  const remaining = resetsAt - Date.now() / 1000;
+  const pct = 100 * (1 - remaining / (windowHours * 3600));
+  return Math.min(100, Math.max(0, pct));
+}
+
+function paceBar(pct, ideal) {
+  const bar = progressBar(Math.min(100, pct));
+  if (ideal == null) return bar;
+  const at = Math.min(BAR_WIDTH - 1, Math.floor((ideal / 100) * BAR_WIDTH));
+  return bar.slice(0, at) + "┃" + bar.slice(at + 1);
+}
+
+function quotaPart(label, limit, windowHours) {
+  const used = limit?.used_percentage;
+  if (used == null) return null;
+  const pct = Math.round(used);
+  const ideal = elapsedPercent(limit.resets_at, windowHours);
+  const text = `${label} ${paceBar(pct, ideal)} ${pct}%`;
+  const over = pct > QUOTA_WARN_AT || (ideal != null && pct > ideal);
+  return over ? `${RED}${text}${RESET}` : text;
+}
+
 function render(data) {
   const parts = [
     modelPart(data),
     cwdPart(data),
     repoPart(data),
     contextPart(data),
-    costPart(data),
+    quotaPart("5h", data.rate_limits?.five_hour, 5),
+    quotaPart("7d", data.rate_limits?.seven_day, 7 * 24),
     durationPart(data),
   ];
   return parts.filter(Boolean).join(" │ ");

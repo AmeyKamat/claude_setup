@@ -1,0 +1,179 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+RECORD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "record.py")
+
+
+class RecordTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = tmp.name
+        self.records = os.path.join(self.repo, "docs", "factory")
+        self.record("init", "--title", "Demo")
+
+    def record(self, command, *args, code=0):
+        result = subprocess.run(
+            [sys.executable, RECORD, command, self.records, *args], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def state(self):
+        with open(os.path.join(self.records, "state.json")) as f:
+            return json.load(f)
+
+    def read(self, name):
+        with open(os.path.join(self.records, name)) as f:
+            return f.read()
+
+    def report(self, name):
+        path = os.path.join(self.records, "reports", name)
+        with open(path, "w") as f:
+            f.write("report\n")
+
+    def git(self, *args):
+        result = subprocess.run(
+            ["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.strip()
+
+    def commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def test_init_creates_records_and_dashboard(self):
+        self.assertEqual(self.state()["title"], "Demo")
+        self.assertIn("Demo", self.read("dashboard.html"))
+        self.assertTrue(os.path.isdir(os.path.join(self.records, "reports")))
+
+    def test_init_refuses_to_overwrite(self):
+        self.record("init", "--title", "Other", code=1)
+        self.assertEqual(self.state()["title"], "Demo")
+
+    def test_stage_verdicts_keep_every_round(self):
+        self.record("verdict", "--stage", "Spec", "--critic", "spec-user", "--round", "1", "--changes", "0", "2")
+        self.record("verdict", "--stage", "Spec", "--critic", "spec-user", "--round", "2", "--happy")
+        spec = self.state()["before_units"][0]
+        self.assertEqual(
+            [r["critics"]["spec-user"] for r in spec["history"]], ["changes wanted", "happy"]
+        )
+        self.assertEqual(spec["critics"]["spec-user"], "happy")
+        self.assertEqual(spec["round"], 2)
+        self.assertIn("changes wanted 0C 2I", self.read("progress.md"))
+
+    def test_unit_verdict_is_recorded_on_the_unit(self):
+        self.record("unit", "U1", "--name", "Store", "--critics", "code-functionality")
+        self.assertEqual(self.state()["units"][0]["critics"], {"code-functionality": "pending"})
+        self.record("verdict", "--unit", "U1", "--critic", "code-functionality", "--round", "1", "--happy")
+        unit = self.state()["units"][0]
+        self.assertEqual(unit["critics"]["code-functionality"], "happy")
+        self.assertEqual(unit["history"][0], {"round": 1, "critics": {"code-functionality": "happy"}})
+
+    def test_verdict_for_unknown_unit_fails(self):
+        self.record("verdict", "--unit", "U9", "--critic", "code-api", "--round", "1", "--happy", code=1)
+        self.assertEqual(self.state()["units"], [])
+
+    def test_unit_update_keeps_other_fields(self):
+        self.record("unit", "U1", "--name", "Store", "--deps", "U0,U2")
+        self.record("unit", "U1", "--stage", "Implement", "--tests", "3", "1")
+        unit = self.state()["units"][0]
+        self.assertEqual(
+            (unit["name"], unit["deps"], unit["stage"], unit["tests"]),
+            ("Store", ["U0", "U2"], "Implement", {"pass": 3, "fail": 1}),
+        )
+
+    def test_step_updates_stage_status(self):
+        self.record("step", "after", "Holistic review", "--model", "opus", "--status", "running")
+        self.assertEqual(
+            self.state()["after_units"], [{"name": "Holistic review", "model": "opus", "status": "running"}]
+        )
+
+    def test_dashboard_shows_the_final_review_verdict(self):
+        self.record("step", "after", "Holistic review", "--result", "CHANGES 0C 1I")
+        self.record("step", "after", "Holistic review", "--result", "HAPPY 0C 0I <2M>", "--status", "done")
+        self.assertEqual(self.state()["after_units"][0]["result"], "HAPPY 0C 0I <2M>")
+        dashboard = self.read("dashboard.html")
+        self.assertIn("HAPPY 0C 0I &lt;2M&gt;", dashboard)
+        self.assertNotIn("CHANGES 0C 1I</td>", dashboard)
+
+    def test_dashboard_lists_retrospective_suggestions(self):
+        self.assertIn("No suggestions yet", self.read("dashboard.html"))
+        self.record("suggest", "--target", "skill", "--text", "Cap builds", "--evidence", "4 at once")
+        self.record("suggest", "--target", "skill", "--text", "Cap builds", "--applied")
+        self.assertEqual(
+            self.state()["suggestions"],
+            [{"target": "skill", "text": "Cap builds", "evidence": "4 at once", "status": "applied"}],
+        )
+        dashboard = self.read("dashboard.html")
+        for shown in ("Retrospective suggestions", "Cap builds", "4 at once", "applied"):
+            self.assertIn(shown, dashboard)
+
+    def test_agent_start_and_stop_record_tokens(self):
+        self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
+        self.assertEqual(self.state()["running"][0]["agent"], "U1 tester")
+        self.record("stop", "U1 tester", "--tokens", "1200")
+        state = self.state()
+        self.assertEqual(state["running"], [])
+        self.assertEqual(state["tokens"], [{"agent": "U1 tester", "tokens": 1200}])
+
+    def test_only_rulings_become_decisions(self):
+        self.record("start", "a", "--model", "haiku")
+        self.record("ruling", "Keep SQLite")
+        self.assertEqual(self.state()["decisions"], ["Keep SQLite"])
+        self.assertIn("RULING: Keep SQLite", self.read("progress.md"))
+
+    def test_findings_and_waiting_items_can_be_added_and_removed(self):
+        self.record("finding", "--unit", "U1", "--critic", "code-api", "--text", "slow")
+        self.record("wait", "Check VoiceOver")
+        self.assertEqual(len(self.state()["findings"]), 1)
+        self.record("finding", "--unit", "U1", "--clear")
+        self.record("wait", "Check VoiceOver", "--done")
+        self.assertEqual((self.state()["findings"], self.state()["waiting_on_you"]), ([], []))
+
+    def test_check_passes_on_matching_records(self):
+        self.git("init", "-q")
+        sha = self.commit()
+        self.record("unit", "U1", "--name", "Store", "--stage", "Done", "--commit", sha)
+        self.record("verdict", "--unit", "U1", "--critic", "code-api", "--round", "1", "--happy")
+        self.record("verdict", "--stage", "Spec", "--critic", "spec-user", "--round", "1", "--happy")
+        self.report("U1-code-api-r1.md")
+        self.report("spec-user-r1.md")
+        self.report("holistic-r1.md")
+        self.record("check", "--repo", self.repo)
+
+    def test_check_finds_report_without_verdict_and_verdict_without_report(self):
+        self.record("unit", "U1", "--name", "Store")
+        self.record("verdict", "--stage", "Spec", "--critic", "spec-user", "--round", "1", "--happy")
+        self.report("U1-code-api-r1.md")
+        output = self.record("check", "--repo", self.repo, code=1)
+        self.assertIn("U1-code-api-r1.md has no recorded verdict", output)
+        self.assertIn("spec-user-r1.md is missing", output)
+
+    def test_check_finds_done_unit_that_is_not_in_git(self):
+        self.git("init", "-q")
+        self.commit()
+        self.git("checkout", "-q", "-b", "side")
+        unmerged = self.commit()
+        self.git("checkout", "-q", "-")
+        self.record("unit", "U1", "--name", "a", "--stage", "Done")
+        self.record("unit", "U2", "--name", "b", "--stage", "Done", "--commit", unmerged)
+        output = self.record("check", "--repo", self.repo, code=1)
+        self.assertIn("U1 is Done with no commit", output)
+        self.assertIn(f"U2 commit {unmerged} is not in HEAD", output)
+
+    def test_dashboard_leaves_unassigned_critic_cells_blank(self):
+        self.record("unit", "U1", "--name", "a", "--critics", "code-api")
+        self.record("unit", "Q1", "--name", "b", "--critics", "code-quality")
+        self.assertEqual(self.read("dashboard.html").count('<span class="pill muted">pending</span>'), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
