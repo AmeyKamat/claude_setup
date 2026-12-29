@@ -28,7 +28,7 @@ def unit_rows(units, names):
     for u in units:
         tests = u.get("tests", {})
         critics = u.get("critics", {})
-        cells = "".join(f"<td>{verdict_cell(critics.get(c, 'pending'))}</td>" for c in names)
+        cells = "".join(f"<td>{verdict_cell(critics[c]) if c in critics else ''}</td>" for c in names)
         rows.append(
             "<tr>"
             f"<td>{esc(u.get('id'))}</td>"
@@ -92,9 +92,19 @@ def running_rows(agents):
 
 def after_rows(steps):
     return "\n".join(
-        f"<tr><td>{esc(s.get('name'))}</td><td>{esc(s.get('model'))}</td><td>{esc(s.get('status'))}</td></tr>"
+        f"<tr><td>{esc(s.get('name'))}</td><td>{esc(s.get('model'))}</td><td>{esc(s.get('status'))}</td><td>{esc(s.get('result', ''))}</td></tr>"
         for s in steps
     )
+
+
+def suggestion_table(suggestions):
+    if not suggestions:
+        return '<div class="muted">No suggestions yet</div>'
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{esc(s.get(key, ''))}</td>" for key in ("target", "text", "evidence", "status")) + "</tr>"
+        for s in suggestions
+    )
+    return f"<table><thead><tr><th>Target</th><th>Suggestion</th><th>Evidence</th><th>Status</th></tr></thead><tbody>{rows}</tbody></table>"
 
 
 def finding_items(findings):
@@ -259,11 +269,15 @@ def render(state):
   <div class="card">
     <h2>After the units</h2>
     <table>
-      <thead><tr><th>Step</th><th>Model</th><th>Status</th></tr></thead>
+      <thead><tr><th>Step</th><th>Model</th><th>Status</th><th>Verdict</th></tr></thead>
       <tbody>
 {after_rows(state.get('after_units', []))}
       </tbody>
     </table>
+  </div>
+  <div class="card wide">
+    <h2>Retrospective suggestions</h2>
+    {suggestion_table(state.get('suggestions', []))}
   </div>
   <div class="card">
     <h2>Open findings</h2>

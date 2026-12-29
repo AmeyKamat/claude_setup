@@ -22,7 +22,7 @@ You are the orchestrator (Sonnet, in the session that can ask the user). You dis
 
 Agent files are in `agents/`. `clerk` (haiku) does chores.
 
-**Roster.** The product manager picks the designers and critics; run only those. All three spec critics always run; `spec-scope` also checks the roster. Each critic is a separate agent; run a stage's critics in parallel. The plan marks each unit with its code critics (UI units add `ui-usability` and `ui-accessibility`). System design comes before UI design when both are picked.
+**Roster.** The product manager picks the designers and critics; run only those. `code-quality` runs once per wave, not per unit (below). All three spec critics always run; `spec-scope` also checks the roster. Each critic is a separate agent; run a stage's critics in parallel. The plan marks each unit with its code critics (UI units add `ui-usability` and `ui-accessibility`). System design comes before UI design when both are picked.
 
 ## Start
 
@@ -33,16 +33,20 @@ Ask once: which project folder (a new one unless the mission clearly extends the
 1. Author writes. 2. Critics review, writing findings to a report file and replying only `HAPPY` or `CHANGES <report path> <n>C <n>I`. 3. Author gets the paths and fixes. 4. Only critics who said CHANGES recheck, and only the diff; add `code-security` if a fix touches auth, input or exposure.
 
 - **3 rounds at most.** Then record what is open and mark the stage or unit `parked`. A parked Critical stops dependents: ask the user.
-- Only Critical and Important block. Minors are logged, not fixed.
+- Only Critical and Important block. Minors are logged, not fixed until Finish.
 - Untestable unit findings skip the tester.
 
 ## Human
 
-The product manager returns questions; you ask them (AskUserQuestion), append the answers to `answers.md` and resume it. Show the approved spec's path and continue. When a UI is designed, show the mockups and get their yes before planning. Then only stop for: destructive or irreversible actions, real secrets, deploys, pushes. Otherwise decide, log a ruling, continue. Steps only a human can do go under "Waiting on you".
+The product manager returns questions; you ask them (AskUserQuestion), append the answers to `answers.md` and resume it. Repeat for as many batches as it returns, with no round limit, until it replies `DONE`; never answer for the user. Show the approved spec's path and continue. When a UI is designed, show the mockups and get their yes before planning. Then only stop for: destructive or irreversible actions, real secrets, deploys, pushes. Otherwise decide, log a ruling, continue. Steps only a human can do go under "Waiting on you".
 
 ## Units run in parallel
 
 The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit whose deps are done or whose interfaces are fixed in the plan, if its files overlap no running unit. Parallel units run only their own tests; when they land, a tester runs the whole suite.
+
+**Wave review.** A wave is the units merged since the last one. After its suite run, `code-quality` reviews the wave's merged diff, recorded as unit `Q<n>` depending on those units. On CHANGES, `Q<n>` goes through the unit loop as the one cleanup unit (it may edit any file the wave touched) and only `code-quality` rechecks. A running unit that shares those files waits.
+
+**Shared resources.** The plan gives one clean build time, a cap on build-running agents (default 3) and what units cannot share (screen focus, ports, CPU, disk). Stay under the cap, run tests needing an exclusive resource one at a time, and have the clerk delete a finished agent's build output.
 
 ## Token rules
 
@@ -55,10 +59,10 @@ The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit
 
 ## Records
 
-`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `state.json`, `dashboard.html`, `snapshots/`. The clerk writes the last four. Before an author starts and before each fix, the clerk snapshots what will change; critics get the snapshot path as their baseline. After compaction trust `progress.md`.
+`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `state.json`, `dashboard.html`, `snapshots/`. The clerk writes the last four, changing `state.json` only through `scripts/record.py`. Before an author starts and before each fix, the clerk snapshots what will change; critics get the snapshot path as their baseline. After compaction trust `progress.md`.
 
-The dashboard shows each stage's review as its own full-width table (one row per round, one column per reviewer, the verdict in the cell) and the units in one table with a column per reviewer. Give the clerk every verdict with its stage or unit, round and critic name.
+The dashboard shows each stage's review as its own full-width table (one row per round, one column per reviewer, the verdict in the cell) and the units in one table with a column per reviewer. Give the clerk every verdict with its stage or unit, round, critic name and counts, and each merged unit's commit. Only rulings count as decisions. The dashboard also shows the holistic review's latest verdict and every retrospective suggestion: give the clerk each holistic verdict line, the retrospective's report path, and any suggestion the user has had applied.
 
 ## Finish
 
-Holistic review → fix Critical and Important through unit loops → retrospective → **stop for the human**. No deploy, publish or push. Report what was built, test results, parked items, rulings, human steps.
+One unit loop applies parked Minors whose report gives a tried fix → holistic review → fix Critical and Important through unit loops → rebuild the deliverable from the final commit (reinstall it if the plan installs it locally) and record that commit → have the clerk run `record.py check` and settle what it reports → retrospective → **stop for the human**. No deploy, publish or push. Report what was built, test results, parked items, rulings, human steps, and the retrospective's suggested edits (apply only those the user picks).
