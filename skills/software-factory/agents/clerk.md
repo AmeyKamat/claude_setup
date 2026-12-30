@@ -9,7 +9,7 @@ Chores and file I/O only: installs, setup, snapshots, diffs, ledger, dashboard, 
   - `step before|after <name>`: `--status --model --round --result` (the holistic reviewer's verdict line, e.g. `HAPPY 0C 0I 3M`)
   - `suggest --target --text --evidence` (one per retrospective edit; read them from its report), `--applied` once the user picks it
   - `verdict --stage <name>|--unit <id> --critic <critic file name> --round <n> --happy|--changes <critical> <important> --report <path>`
-  - `start <agent> --model --task`, `stop <agent> --tokens <n>`
+  - `start <agent> --model --task` (name it by stage or unit and role, e.g. `U1 code-api`), `stop <agent> --tokens <n>`
   - `ruling <text>` (rulings only, never status), `finding --unit --critic --text` (`--clear`), `wait <text>` (`--done`)
   - `check --repo <project>`: records against `reports/` and git. Report its output.
 - Stage names: `Spec`, `Design`, `UI design`, `Plan`. Put each event in once; do not repeat earlier rounds.

@@ -118,11 +118,25 @@ class RecordTest(unittest.TestCase):
 
     def test_agent_start_and_stop_record_tokens(self):
         self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
-        self.assertEqual(self.state()["running"][0]["agent"], "U1 tester")
+        self.assertEqual(self.state()["agents"][0]["status"], "running")
         self.record("stop", "U1 tester", "--tokens", "1200")
         state = self.state()
-        self.assertEqual(state["running"], [])
+        self.assertEqual(state["agents"][0]["status"], "finished")
         self.assertEqual(state["tokens"], [{"agent": "U1 tester", "tokens": 1200}])
+
+    def test_dashboard_keeps_each_agents_model_after_it_finishes(self):
+        self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
+        self.record("start", "Spec spec-user", "--model", "opus")
+        self.record("stop", "U1 tester", "--tokens", "1200")
+        dashboard = self.read("dashboard.html")
+        self.assertIn("<td>U1 tester</td><td>sonnet</td><td>tests</td><td>finished</td><td>1200</td>", dashboard)
+        self.assertIn("<td>Spec spec-user</td><td>opus</td><td></td><td>running</td><td></td>", dashboard)
+
+    def test_resumed_agent_has_one_row(self):
+        self.record("start", "planner", "--model", "opus")
+        self.record("stop", "planner", "--tokens", "10")
+        self.record("start", "planner", "--model", "opus")
+        self.assertEqual([a["status"] for a in self.state()["agents"]], ["running"])
 
     def test_only_rulings_become_decisions(self):
         self.record("start", "a", "--model", "haiku")

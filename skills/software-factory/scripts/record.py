@@ -10,7 +10,7 @@ from datetime import datetime
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 CRITICS_DIR = os.path.join(SCRIPTS, "..", "agents", "critics")
-LISTS = ("before_units", "units", "after_units", "running", "findings", "decisions", "timeline", "waiting_on_you", "tokens", "suggestions", "handoffs")
+LISTS = ("before_units", "units", "after_units", "agents", "findings", "decisions", "timeline", "waiting_on_you", "tokens", "suggestions", "handoffs")
 
 
 def now():
@@ -148,15 +148,17 @@ def step(state, args):
 
 
 def start(state, args):
-    state["running"] = [a for a in state["running"] if a["agent"] != args.agent]
-    state["running"].append({"agent": args.agent, "model": args.model, "task": args.task})
+    entry = find_or_add(state["agents"], "agent", args.agent, {})
+    entry.update({"model": args.model, "task": args.task, "status": "running"})
     return f"Started {args.agent} ({args.model})"
 
 
 def stop(state, args):
-    state["running"] = [a for a in state["running"] if a["agent"] != args.agent]
+    entry = find_or_add(state["agents"], "agent", args.agent, {"model": "", "task": ""})
+    entry["status"] = "finished"
     if args.tokens is None:
         return f"Stopped {args.agent}"
+    entry["tokens"] = args.tokens
     state["tokens"].append({"agent": args.agent, "tokens": args.tokens})
     return f"Stopped {args.agent}, {args.tokens} tokens"
 
