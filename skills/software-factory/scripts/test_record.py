@@ -138,6 +138,64 @@ class RecordTest(unittest.TestCase):
         self.record("wait", "Check VoiceOver", "--done")
         self.assertEqual((self.state()["findings"], self.state()["waiting_on_you"]), ([], []))
 
+    def handoff(self, by, text, *target, code=0):
+        note = os.path.join(self.repo, f"{by}.md")
+        with open(note, "w") as f:
+            f.write(text)
+        return self.record("handoff", *(target or ("--stage", "Spec")), "--by", by, "--file", note, code=code)
+
+    def test_handoff_note_is_added_after_each_stage(self):
+        self.handoff("product-manager", "Spec approved.")
+        self.handoff("planner", "Start with U1.", "--stage", "Plan")
+        notes = self.read("handoff.md")
+        for shown in ("## Spec", "### product-manager", "Spec approved.", "## Plan", "Start with U1."):
+            self.assertIn(shown, notes)
+
+    def test_handoff_update_replaces_only_that_authors_note(self):
+        self.handoff("tester", "3 failing tests", "--unit", "U1")
+        self.handoff("implementer", "first try", "--unit", "U1")
+        self.handoff("implementer", "fixed after review", "--unit", "U1")
+        notes = self.read("handoff.md")
+        self.assertIn("3 failing tests", notes)
+        self.assertIn("fixed after review", notes)
+        self.assertNotIn("first try", notes)
+
+    def test_handoff_shows_open_items(self):
+        self.record("ruling", "Keep SQLite")
+        self.record("wait", "Check VoiceOver")
+        self.record("finding", "--unit", "U1", "--critic", "code-api", "--text", "slow")
+        notes = self.read("handoff.md")
+        for shown in ("Keep SQLite", "Check VoiceOver", "U1 code-api: slow"):
+            self.assertIn(shown, notes)
+
+    def test_empty_handoff_note_is_refused(self):
+        self.handoff("planner", "  \n", code=1)
+        self.assertEqual(self.state()["handoffs"], [])
+
+    def test_concurrent_writers_lose_nothing(self):
+        writers = []
+        for i in range(20):
+            note = os.path.join(self.repo, f"n{i}.md")
+            with open(note, "w") as f:
+                f.write(f"note {i}")
+            command = [sys.executable, RECORD, "handoff", self.records, "--unit", f"U{i}", "--by", "tester", "--file", note]
+            writers.append(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        for writer in writers:
+            _, error = writer.communicate()
+            self.assertEqual(writer.returncode, 0, error)
+        self.assertEqual(len(self.state()["handoffs"]), 20)
+        notes = self.read("handoff.md")
+        for i in range(20):
+            self.assertIn(f"note {i}", notes)
+
+    def test_check_finds_finished_work_with_no_handoff_note(self):
+        self.record("step", "before", "Plan", "--status", "done")
+        self.record("step", "after", "Holistic review", "--status", "done")
+        self.record("unit", "U1", "--name", "a", "--stage", "Done")
+        output = self.record("check", "--repo", self.repo, code=1)
+        for missing in ("Plan", "U1", "Final"):
+            self.assertIn(f"{missing} has no handoff note", output)
+
     def test_check_passes_on_matching_records(self):
         self.git("init", "-q")
         sha = self.commit()
@@ -147,6 +205,7 @@ class RecordTest(unittest.TestCase):
         self.report("U1-code-api-r1.md")
         self.report("spec-user-r1.md")
         self.report("holistic-r1.md")
+        self.handoff("implementer", "done", "--unit", "U1")
         self.record("check", "--repo", self.repo)
 
     def test_check_finds_report_without_verdict_and_verdict_without_report(self):

@@ -1,18 +1,30 @@
 import argparse
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 CRITICS_DIR = os.path.join(SCRIPTS, "..", "agents", "critics")
-LISTS = ("before_units", "units", "after_units", "running", "findings", "decisions", "timeline", "waiting_on_you", "tokens", "suggestions")
+LISTS = ("before_units", "units", "after_units", "running", "findings", "decisions", "timeline", "waiting_on_you", "tokens", "suggestions", "handoffs")
 
 
 def now():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+@contextmanager
+def locked(records):
+    handle = os.open(records, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
 
 
 def load(records):
@@ -30,11 +42,29 @@ def save(records, state, event):
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
     os.replace(path + ".tmp", path)
+    write_handoff(records, state)
     with open(os.path.join(records, "progress.md"), "a", encoding="utf-8") as f:
         f.write(f"- {state['updated']} {event}\n")
     subprocess.run(
         [sys.executable, os.path.join(SCRIPTS, "render.py"), records], check=True, stdout=subprocess.DEVNULL
     )
+
+
+def write_handoff(records, state):
+    lines = [f"# Handoff: {state['title']}", "", f"Phase: {state['phase']} (updated {state['updated']})"]
+    findings = [f"{f['unit']} {f['critic']}: {f['text']}" for f in state["findings"]]
+    for title, items in (("Waiting on you", state["waiting_on_you"]), ("Open findings", findings), ("Rulings", state["decisions"])):
+        if items:
+            lines += ["", f"## {title}", "", *(f"- {item}" for item in items)]
+    for target in dict.fromkeys(note["target"] for note in state["handoffs"]):
+        lines += ["", f"## {target}"]
+        for note in state["handoffs"]:
+            if note["target"] == target:
+                lines += ["", f"### {note['by']} ({note['time']})", "", note["text"]]
+    path = os.path.join(records, "handoff.md")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(path + ".tmp", path)
 
 
 def find(items, key, value):
@@ -54,9 +84,14 @@ def stage_entry(steps, name):
 
 
 def init(args):
+    os.makedirs(os.path.join(args.records, "reports"), exist_ok=True)
+    with locked(args.records):
+        create(args)
+
+
+def create(args):
     if os.path.exists(os.path.join(args.records, "state.json")):
         sys.exit("state.json already exists")
-    os.makedirs(os.path.join(args.records, "reports"), exist_ok=True)
     state = {"title": args.title, "phase": "Starting", **{key: [] for key in LISTS}}
     save(args.records, state, "Records created")
 
@@ -160,6 +195,29 @@ def suggest(state, args):
     return f"Suggestion for {args.target} ({entry['status']}): {args.text}"
 
 
+def handoff(state, args):
+    with open(args.file, encoding="utf-8") as f:
+        text = f.read().strip()
+    if not text:
+        sys.exit(f"empty handoff note: {args.file}")
+    target = args.unit or args.stage
+    note = next((n for n in state["handoffs"] if (n["target"], n["by"]) == (target, args.by)), None)
+    if note is None:
+        note = {"target": target, "by": args.by}
+        state["handoffs"].append(note)
+    note.update({"text": text, "time": now()})
+    return f"Handoff note: {target} by {args.by}"
+
+
+def missing_handoffs(state):
+    done = [s["name"] for s in state["before_units"] if s.get("status") == "done"]
+    done += [u["id"] for u in state["units"] if u.get("stage") == "Done"]
+    if any(s.get("status") == "done" for s in state["after_units"]):
+        done.append("Final")
+    noted = {note["target"] for note in state["handoffs"]}
+    return [f"{target} has no handoff note" for target in done if target not in noted]
+
+
 def critic_names():
     return [name[:-3] for name in os.listdir(CRITICS_DIR) if name.endswith(".md")]
 
@@ -207,6 +265,7 @@ def check(args):
     problems = [f"{name} has no recorded verdict" for name in sorted(written - recorded)]
     problems += [f"{name} is missing from reports/" for name in sorted(recorded - written)]
     problems += git_problems(state["units"], args.repo)
+    problems += missing_handoffs(state)
     if problems:
         sys.exit("\n".join(problems))
     print("records match")
@@ -281,6 +340,13 @@ def parser():
     sub.add_argument("text")
     sub.add_argument("--done", action="store_true")
 
+    sub = command("handoff", handoff)
+    target = sub.add_mutually_exclusive_group(required=True)
+    target.add_argument("--stage", choices=["Spec", "Design", "UI design", "Plan", "Final"])
+    target.add_argument("--unit")
+    sub.add_argument("--by", required=True)
+    sub.add_argument("--file", required=True)
+
     command("check", check).add_argument("--repo", default=".")
     return root
 
@@ -290,8 +356,9 @@ def main():
     if args.handler in (init, check):
         args.handler(args)
         return
-    state = load(args.records)
-    save(args.records, state, args.handler(state, args))
+    with locked(args.records):
+        state = load(args.records)
+        save(args.records, state, args.handler(state, args))
 
 
 if __name__ == "__main__":

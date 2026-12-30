@@ -22,6 +22,8 @@ You are the orchestrator (Sonnet, in the session that can ask the user). You dis
 
 Agent files are in `agents/`. `clerk` (haiku) does chores.
 
+**Handoff notes.** Every author (the Stages table's Author column, `holistic` and `retrospective` included) records one through `agents/handoff.md` at the end of each stage or unit, and updates it after every fix. Critics and the clerk write none.
+
 **Roster.** The product manager picks the designers and critics; run only those. `code-quality` runs once per wave, not per unit (below). All three spec critics always run; `spec-scope` also checks the roster. Each critic is a separate agent; run a stage's critics in parallel. The plan marks each unit with its code critics (UI units add `ui-usability` and `ui-accessibility`). System design comes before UI design when both are picked.
 
 ## Start
@@ -51,7 +53,7 @@ The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit
 ## Token rules
 
 - Pass paths, never contents. Agents reply in a few lines.
-- Dispatch: `Read <agent file>. Project: … Inputs: <paths> Output: <path> Unit: …` plus explicit model. Nothing else, except the clerk, who also gets the skill dir and the facts to record.
+- Dispatch: `Read <agent file>. Project: … Inputs: <paths> Output: <path> Unit: …` plus explicit model. Authors also get `Read <skill dir>/agents/handoff.md. Records: <path>` and the skill dir. The clerk also gets the skill dir and the facts to record. Nothing else.
 - Resume an agent for its next round; start fresh for a new unit or once it is past ~100k tokens.
 - A new clerk each time (a resumed one balloons). One batched update per wave of dispatches or results, covering stage, round, running agents and new findings (give it the report paths).
 - Note each agent's token count from its completion notice in the ledger.
@@ -59,7 +61,7 @@ The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit
 
 ## Records
 
-`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `state.json`, `dashboard.html`, `snapshots/`. The clerk writes the last four, changing `state.json` only through `scripts/record.py`. Before an author starts and before each fix, the clerk snapshots what will change; critics get the snapshot path as their baseline. After compaction trust `progress.md`.
+`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `handoff.md` (stage notes, open items; rebuilt on every record change), `state.json`, `dashboard.html`, `snapshots/`. The clerk writes `progress.md`, `state.json`, `dashboard.html` and `snapshots/`, changing `state.json` only through `scripts/record.py`. Before an author starts and before each fix, the clerk snapshots what will change; critics get the snapshot path as their baseline. After compaction trust `progress.md`; `handoff.md` says where each stage left off.
 
 The dashboard shows each stage's review as its own full-width table (one row per round, one column per reviewer, the verdict in the cell) and the units in one table with a column per reviewer. Give the clerk every verdict with its stage or unit, round, critic name and counts, and each merged unit's commit. Only rulings count as decisions. The dashboard also shows the holistic review's latest verdict and every retrospective suggestion: give the clerk each holistic verdict line, the retrospective's report path, and any suggestion the user has had applied.
 
