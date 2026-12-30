@@ -78,6 +78,7 @@ function formatDuration(ms) {
   const totalMinutes = Math.floor(ms / 60000);
   if (totalMinutes < 60) return `${totalMinutes}m`;
   const hours = Math.floor(totalMinutes / 60);
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
   const minutes = String(totalMinutes % 60).padStart(2, "0");
   return `${hours}h ${minutes}m`;
 }
@@ -95,6 +96,12 @@ function elapsedPercent(resetsAt, windowHours) {
   return Math.min(100, Math.max(0, pct));
 }
 
+function resetPart(resetsAt) {
+  if (resetsAt == null) return "";
+  const ms = Math.max(0, resetsAt * 1000 - Date.now());
+  return ` ↻ ${formatDuration(ms)}`;
+}
+
 function paceBar(pct, ideal) {
   const bar = progressBar(Math.min(100, pct));
   if (ideal == null) return bar;
@@ -107,7 +114,7 @@ function quotaPart(label, limit, windowHours) {
   if (used == null) return null;
   const pct = Math.round(used);
   const ideal = elapsedPercent(limit.resets_at, windowHours);
-  const text = `${label} ${paceBar(pct, ideal)} ${pct}%`;
+  const text = `${label} ${paceBar(pct, ideal)} ${pct}%${resetPart(limit.resets_at)}`;
   const over = pct > QUOTA_WARN_AT || (ideal != null && pct > ideal);
   return over ? `${RED}${text}${RESET}` : text;
 }

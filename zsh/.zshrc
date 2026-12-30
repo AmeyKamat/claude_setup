@@ -31,3 +31,6 @@ autoload -Uz add-zsh-hook
 add-zsh-hook chpwd list_after_cd
 
 if [[ -f ~/.zshrc.local ]]; then source ~/.zshrc.local; fi
+
+# MCP off by default; run `command claude` for a session with MCP
+alias claude="claude --strict-mcp-config --no-chrome"
