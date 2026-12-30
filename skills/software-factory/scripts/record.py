@@ -1,10 +1,13 @@
 import argparse
+import difflib
 import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import zlib
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -273,6 +276,77 @@ def check(args):
     print("records match")
 
 
+def inside(repo, path):
+    full = os.path.realpath(os.path.join(repo, path))
+    if os.path.commonpath([full, repo]) != repo:
+        sys.exit(f"{path} is outside the project")
+    return os.path.relpath(full, repo)
+
+
+def snapshot_dir(records, name):
+    if os.path.basename(name) != name or name.startswith("."):
+        sys.exit(f"bad snapshot name: {name}")
+    return os.path.join(records, "snapshots", name)
+
+
+def files_under(root, path, skip=None):
+    full = os.path.normpath(os.path.join(root, path))
+    if os.path.isfile(full):
+        return {os.path.normpath(path)}
+    found = set()
+    for folder, subfolders, names in os.walk(full):
+        subfolders[:] = [d for d in subfolders if d not in (".git", "__pycache__", "node_modules") and os.path.join(folder, d) != skip]
+        found.update(os.path.relpath(os.path.join(folder, n), root) for n in names)
+    return found
+
+
+def snapshot(args):
+    repo, records = os.path.realpath(args.repo), os.path.realpath(args.records)
+    target = snapshot_dir(records, args.name)
+    if os.path.exists(target):
+        sys.exit(f"snapshot {args.name} already exists")
+    paths = [inside(repo, path) for path in args.paths]
+    os.makedirs(target)
+    for path in paths:
+        for name in files_under(repo, path, skip=records):
+            copy = os.path.join(target, name)
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copy2(os.path.join(repo, name), copy)
+    with open(target + ".paths", "w", encoding="utf-8") as f:
+        json.dump(paths, f)
+    print(target)
+
+
+def read_lines(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, "rb") as f:
+        data = f.read()
+    if b"\0" in data:
+        return [f"binary, {len(data)} bytes, crc {zlib.crc32(data)}\n"]
+    return data.decode("utf-8", errors="replace").splitlines(keepends=True)
+
+
+def diff(args):
+    repo, records = os.path.realpath(args.repo), os.path.realpath(args.records)
+    before = snapshot_dir(records, args.name)
+    if not os.path.isfile(before + ".paths"):
+        sys.exit(f"unknown snapshot: {args.name}")
+    with open(before + ".paths", encoding="utf-8") as f:
+        paths = json.load(f)
+    names = set()
+    for path in paths:
+        names |= files_under(before, path) | files_under(repo, path, skip=records)
+    lines = []
+    for name in sorted(names):
+        old, new = read_lines(os.path.join(before, name)), read_lines(os.path.join(repo, name))
+        for line in difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"):
+            lines.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+    with open(before + ".diff", "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    print(f"{before}.diff")
+
+
 def parser():
     root = argparse.ArgumentParser(description="Update factory records and re-render the dashboard.")
     commands = root.add_subparsers(dest="command", required=True)
@@ -350,12 +424,21 @@ def parser():
     sub.add_argument("--file", required=True)
 
     command("check", check).add_argument("--repo", default=".")
+
+    sub = command("snapshot", snapshot)
+    sub.add_argument("name")
+    sub.add_argument("paths", nargs="+")
+    sub.add_argument("--repo", default=".")
+
+    sub = command("diff", diff)
+    sub.add_argument("name")
+    sub.add_argument("--repo", default=".")
     return root
 
 
 def main():
     args = parser().parse_args()
-    if args.handler in (init, check):
+    if args.handler in (init, check, snapshot, diff):
         args.handler(args)
         return
     with locked(args.records):

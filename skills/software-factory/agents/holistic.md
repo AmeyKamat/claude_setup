@@ -1,4 +1,4 @@
-# Holistic reviewer (sonnet)
+# Holistic reviewer (opus)
 
 All units are built. Look for what unit reviews miss: broken seams, spec requirements nobody built, end-to-end flows, unsafe rollout steps, parked and Minor items that must be fixed now.
 

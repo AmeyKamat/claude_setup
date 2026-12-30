@@ -248,5 +248,54 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(self.read("dashboard.html").count('<span class="pill muted">pending</span>'), 2)
 
 
+    def write(self, name, text):
+        path = os.path.join(self.repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_snapshot_diff_shows_changed_added_and_removed_files(self):
+        self.write("src/a.py", "old\n")
+        self.write("src/gone.py", "bye\n")
+        self.record("snapshot", "U1-r1", "src", "new.py", "--repo", self.repo)
+        self.write("src/a.py", "new\n")
+        self.write("new.py", "hello\n")
+        os.remove(os.path.join(self.repo, "src/gone.py"))
+        self.record("diff", "U1-r1", "--repo", self.repo)
+        diff = self.read("snapshots/U1-r1.diff")
+        for shown in ("-old", "+new", "-bye", "+hello", "b/src/a.py", "b/new.py"):
+            self.assertIn(shown, diff)
+
+    def test_snapshot_of_the_project_leaves_out_records_and_git(self):
+        self.write("a.py", "a\n")
+        self.write(".git/config", "x\n")
+        self.record("snapshot", "Plan-r1", ".", "--repo", self.repo)
+        copy = os.path.join(self.records, "snapshots", "Plan-r1")
+        self.assertTrue(os.path.exists(os.path.join(copy, "a.py")))
+        self.assertFalse(os.path.exists(os.path.join(copy, ".git")))
+        self.assertFalse(os.path.exists(os.path.join(copy, "docs", "factory")))
+
+    def test_snapshot_of_a_records_file_can_be_diffed(self):
+        self.write("docs/factory/spec.md", "one\n")
+        self.record("snapshot", "Spec-r1", "docs/factory/spec.md", "--repo", self.repo)
+        self.write("docs/factory/spec.md", "two\n")
+        self.record("diff", "Spec-r1", "--repo", self.repo)
+        self.assertIn("+two", self.read("snapshots/Spec-r1.diff"))
+
+    def test_snapshot_never_replaces_a_baseline(self):
+        self.write("a.py", "first\n")
+        self.record("snapshot", "U1-r1", "a.py", "--repo", self.repo)
+        self.write("a.py", "second\n")
+        self.record("snapshot", "U1-r1", "a.py", "--repo", self.repo, code=1)
+        self.assertEqual(self.read("snapshots/U1-r1/a.py"), "first\n")
+
+    def test_snapshot_refuses_paths_outside_the_project(self):
+        self.record("snapshot", "U1-r1", "../other", "--repo", self.repo, code=1)
+        self.record("snapshot", "../U1", "a.py", "--repo", self.repo, code=1)
+
+    def test_diff_of_unknown_snapshot_fails(self):
+        self.record("diff", "nope", "--repo", self.repo, code=1)
+
+
 if __name__ == "__main__":
     unittest.main()

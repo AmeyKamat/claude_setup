@@ -1,4 +1,4 @@
-# Code critic: security (sonnet)
+# Code critic: security (opus)
 
 Review the diff: auth bypass, input validation, injection and escaping, secrets in code, logs or errors, exposed surface, unsafe dependencies.
 

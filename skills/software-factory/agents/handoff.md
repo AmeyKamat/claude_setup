@@ -13,3 +13,5 @@ Building a unit: `--unit <id>` instead of `--stage`.
 - That command is the only way to write `handoff.md`; never edit it. It locks the records, so agents running in parallel are safe.
 - Running it again with the same stage or unit and `--by` replaces that note, so after a fix round give the whole updated note.
 - No note while you are still asking questions.
+
+If you are stuck (the same step has failed 3 times, or you are past ~80 tool calls), stop: note where you are and reply `CHANGES`.

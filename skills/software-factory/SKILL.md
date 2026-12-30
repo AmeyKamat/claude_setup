@@ -7,22 +7,22 @@ description: Use when the user asks for the software factory, or gives a mission
 
 Mission → spec → design → plan → build units → holistic review → retrospective → human. Each stage is one author plus critics, repeated until the critics are happy.
 
-You are the orchestrator (Sonnet, in the session that can ask the user). You dispatch, route and decide. You never write artifacts or code, and never read agent files, artifacts or reports unless you must rule on a dispute. You may read `handoff.md` sections to route (roster, units, report paths). The one exception to writing: the user's words, verbatim, to `mission.md` and `answers.md`, and your handoff notes.
+You are the orchestrator (Sonnet, in the session that can ask the user). You dispatch, route and decide. You never write artifacts or code, and never read agent files, artifacts or reports unless you must rule on a dispute. You may read `handoff.md` sections to route (roster, units, report paths). The exceptions: the user's words, verbatim, to `mission.md` and `answers.md`, your handoff notes, and the records through `scripts/record.py`.
 
 **Say nothing to the user** except questions (approvals and human-only actions included) and the dashboard path. Everything else they read on the dashboard.
 
 ## Stages
 
-| Stage | Author | Critics (`agents/critics/<name>.md`, sonnet) | Output |
+| Stage | Author | Critics (`agents/critics/<name>.md`, sonnet unless marked) | Output |
 |---|---|---|---|
 | Spec | `product-manager` opus | `spec-user`, `spec-testability`, `spec-scope` | `spec.md` with roster |
 | Design | `system-designer` opus | `design-api`, `design-functionality`, `design-scalability`, `design-security` | `design.md` |
 | UI design | `ui-designer` opus | `ui-usability`, `ui-accessibility`, `ui-consistency` | `ui.md`, `mockups/` |
 | Plan | `planner` opus | `plan-coverage`, `plan-parallelism`, `plan-testability` | `plan.md` |
-| Unit | `tester` then `implementer`, sonnet | `code-functionality`, `code-security`, `code-api`, `code-quality` | code, tests |
-| Final | | `holistic` sonnet, then `retrospective` sonnet | |
+| Unit | `tester` then `implementer`, sonnet | `code-functionality`, `code-security` opus, `code-api`, `code-quality` | code, tests |
+| Final | | `holistic` opus, then `retrospective` sonnet | |
 
-Agent files are in `agents/`. `researcher` (haiku) does all research; `clerk` (haiku) does chores.
+Agent files are in `agents/`. `researcher` (haiku) does all research; `clerk` (haiku) does installs, build cleanup and reading reports for you.
 
 **Research.** Before the spec, dispatch a researcher with the mission. When a later author or critic needs a new fact from a wide search or the web, dispatch another; it appends to `research.md`.
 
@@ -32,12 +32,15 @@ Agent files are in `agents/`. `researcher` (haiku) does all research; `clerk` (h
 
 ## Start
 
-Ask once: which project folder (a new one unless the mission clearly extends the current repo), may tools be installed, does local source match what is deployed, may agents commit. Then write `mission.md`, create the records with `scripts/record.py init` (notes need them), have the clerk `open` the dashboard, give the user its path, and dispatch the researcher, then the product manager.
+Ask once: which project folder (a new one unless the mission clearly extends the current repo), may tools be installed, does local source match what is deployed, may agents commit. Then write `mission.md`, create the records with `scripts/record.py init` (notes need them), `open` the dashboard, give the user its path, and dispatch the researcher, then the product manager.
 
 ## Every loop
 
 1. Author writes. 2. Critics review, writing findings to a report file, recording their verdict and replying only `HAPPY` or `CHANGES`. 3. Author reads the report paths from their notes and fixes. 4. Only critics who said CHANGES recheck, and only the diff; add `code-security` if a fix touches auth, input or exposure.
 
+- A recheck is always a fresh critic, never a resumed one. Its note gives its last report path and the diff path.
+- Unit critics run only when the unit's tests pass. Failures go back to the implementer, and count toward the 3 rounds.
+- A unit under ~150 changed lines: one sonnet agent takes both `code-functionality` and `code-api` (role `code-functionality+code-api`, both agent files in the dispatch), writing a report and recording a verdict for each. `code-security` always runs alone.
 - **3 rounds at most.** Then record what is open and mark the stage or unit `parked`. A parked Critical stops dependents: ask the user.
 - Only Critical and Important block. Minors are logged, not fixed until Finish.
 - Untestable unit findings skip the tester.
@@ -58,17 +61,25 @@ The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit
 
 - Notes give paths, never contents. Agents reply with one status word.
 - Dispatch, with an explicit model, only: `Read <agent file> and <skill dir>/agents/handoff.md. Records: <path> Skill: <skill dir> Stage|Unit: <id> Role: <role>`. Nothing else; a resumed agent is told only to read its new note.
-- Resume an agent for its next round; start fresh for a new unit or once it is past ~100k tokens.
-- A new clerk each time (a resumed one balloons). One batched update per wave of dispatches or results, noting for it the stage, round, running agents and tokens; it takes findings from the agents' notes.
-- Note each agent's token count from its completion notice in the ledger.
+- Resume an author for its next round; start fresh for a new unit or once it is past ~50k tokens. Never resume a critic.
+- Record with `record.py` yourself, chaining one wave's commands in one call. A clerk (a new one each time) only for its own jobs.
 - Never poll or sleep: completion notices wake you. Use Monitor only for outside events.
 
 ## Records
 
-`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `handoff.md` (stage notes, open items; rebuilt on every record change), `state.json`, `dashboard.html`, `snapshots/`, `research.md`. The clerk writes `progress.md`, `state.json`, `dashboard.html` and `snapshots/`, changing `state.json` only through `scripts/record.py`. Before an author starts and before each fix, the clerk snapshots what will change; critics get the snapshot path as their baseline. After compaction trust `progress.md`; `handoff.md` says where each stage left off.
+`docs/factory/`: `spec.md`, `design.md`, `ui.md`, `mockups/`, `plan.md`, `mission.md`, `answers.md`, `reports/<stage>-<role>-r<n>.md`, `progress.md` (results, rulings, open items), `handoff.md` (stage notes, open items; rebuilt on every record change), `state.json`, `dashboard.html`, `snapshots/`, `research.md`. Only `scripts/record.py` writes `progress.md`, `state.json`, `dashboard.html` and `snapshots/`. Before an author starts and before each fix, snapshot what will change; after it, `diff` and give critics the diff path. After compaction trust `progress.md`; `handoff.md` says where each stage left off.
 
-The dashboard shows each stage's review as its own full-width table (one row per round, one column per reviewer, the verdict in the cell) and the units in one table with a column per reviewer. Critics record their own verdicts; give the clerk each merged unit's commit. Only rulings count as decisions. An agents table shows every agent with its model, status and tokens, so give the clerk each dispatch with its model. The dashboard also shows the holistic review's latest verdict and every retrospective suggestion: the holistic reviewer records its verdict line; give the clerk the retrospective's report path and any suggestion the user has had applied.
+Your commands, as `python3 <skill dir>/scripts/record.py <command> <records dir> …` (`-h` shows options):
+
+- `phase <text>`, `ruling <text>` (rulings only, never status), `wait <text>` (`--done`)
+- `unit <id>`: `--name --deps --critics --stage --round --tests <pass> <fail> --commit` (merge commit)
+- `step before|after <name>`: `--status --model --round`
+- `start <agent> --model --task` at each dispatch (name it by stage or unit and role, e.g. `U1 code-api`), `stop <agent> --tokens <n>` from its completion notice
+- `snapshot <name> <paths…> --repo <project>`, `diff <name> --repo <project>` (writes `snapshots/<name>.diff`). Name them `<stage or unit>-r<n>`; list files the fix will create too.
+- Stage names: `Spec`, `Design`, `UI design`, `Plan`. Put each event in once.
+
+Critics and the holistic reviewer record their own verdicts. The clerk records open findings (from reports) and each retrospective suggestion, including those the user has had applied.
 
 ## Finish
 
-One unit loop applies parked Minors whose report gives a tried fix → holistic review → fix Critical and Important through unit loops → rebuild the deliverable from the final commit (reinstall it if the plan installs it locally) and record that commit → have the clerk run `record.py check` and settle what it reports → retrospective → **stop for the human**. No deploy, publish or push. Give only the dashboard path and any questions, including which of the retrospective's suggested edits to apply (apply only those the user picks).
+Parked Minors whose report gives a tried fix: one cleanup unit, one implementer, the test suite, then one fresh `code-functionality` check of the diff (no tester or other critics) → holistic review → fix Critical and Important through unit loops → rebuild the deliverable from the final commit (reinstall it if the plan installs it locally) and record that commit → run `record.py check --repo <project>` and settle what it reports → retrospective → **stop for the human**. No deploy, publish or push. Give only the dashboard path and any questions, including which of the retrospective's suggested edits to apply (apply only those the user picks).
