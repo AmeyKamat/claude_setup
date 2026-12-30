@@ -1,13 +1,15 @@
-# Handoff note
+# Handoff notes
 
-After your work and before your final reply, leave a note for the agent who comes next. Read `handoff.md` in the records folder before you start.
+Agents talk only through these notes. Every agent reads and writes them.
 
-Write at most 10 lines to a file in your scratch subfolder: what you did, decisions the output does not show, what is unfinished or risky, what to do next. Then:
+Before you start, read the sections for your stage or unit in `handoff.md` in the records folder: the `to <your role>` note gives your inputs, output path and facts; the others say what was found and done. Authors and critics also read `research.md` first and open source files only for exact detail it lacks.
 
-`python3 <skill dir>/scripts/record.py handoff <records dir> --stage <Spec|Design|"UI design"|Plan|Final> --by <your role> --file <note file>`
+Before your final reply, leave a note for whoever comes next: at most 10 lines (the planner adds one per unit) with your output paths, counts, decisions the output does not show, concerns, and what is unfinished. Write it with:
+
+`python3 <skill dir>/scripts/record.py handoff <records dir> --stage <Spec|Design|"UI design"|Plan|Final> --by <your role> --file /dev/stdin <<'EOF'`
 
 Building a unit: `--unit <id>` instead of `--stage`.
 
 - That command is the only way to write `handoff.md`; never edit it. It locks the records, so agents running in parallel are safe.
-- Running it again with the same stage or unit and role replaces your note, so after a fix round give the whole updated note.
+- Running it again with the same stage or unit and `--by` replaces that note, so after a fix round give the whole updated note.
 - No note while you are still asking questions.
