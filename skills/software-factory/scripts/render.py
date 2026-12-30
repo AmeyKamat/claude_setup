@@ -81,12 +81,13 @@ def timeline_items(entries):
     )
 
 
-def running_rows(agents):
+def agent_rows(agents):
     if not agents:
-        return "<tr><td colspan=\"3\" class=\"muted\">Nothing running</td></tr>"
+        return "<tr><td colspan=\"5\" class=\"muted\">No agents yet</td></tr>"
+    ordered = sorted(agents, key=lambda a: a.get("status") != "running")
     return "\n".join(
-        f"<tr><td>{esc(a.get('agent'))}</td><td>{esc(a.get('model'))}</td><td>{esc(a.get('task', ''))}</td></tr>"
-        for a in agents
+        "<tr>" + "".join(f"<td>{esc(a.get(key, ''))}</td>" for key in ("agent", "model", "task", "status", "tokens")) + "</tr>"
+        for a in ordered
     )
 
 
@@ -257,12 +258,12 @@ def render(state):
       </tbody>
     </table>
   </div>
-  <div class="card">
-    <h2>Running now</h2>
+  <div class="card wide">
+    <h2>Agents</h2>
     <table>
-      <thead><tr><th>Agent</th><th>Model</th><th>Task</th></tr></thead>
+      <thead><tr><th>Agent</th><th>Model</th><th>Task</th><th>Status</th><th>Tokens</th></tr></thead>
       <tbody>
-{running_rows(state.get('running', []))}
+{agent_rows(state.get('agents', []))}
       </tbody>
     </table>
   </div>
