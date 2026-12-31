@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,14 @@ class RecordTest(unittest.TestCase):
     def read(self, name):
         with open(os.path.join(self.records, name)) as f:
             return f.read()
+
+    def detail(self, node):
+        found = re.search(f'<section class="detail" data-id="{node}" hidden>(.*?)</section>', self.read("dashboard.html"), re.S)
+        self.assertIsNotNone(found, f"no detail for {node}")
+        return found.group(1)
+
+    def tooltip(self, node):
+        return re.search(f'data-id="{node}"><title>(.*?)</title>', self.read("dashboard.html"), re.S).group(1)
 
     def report(self, name):
         path = os.path.join(self.records, "reports", name)
@@ -295,6 +304,112 @@ class RecordTest(unittest.TestCase):
 
     def test_diff_of_unknown_snapshot_fails(self):
         self.record("diff", "nope", "--repo", self.repo, code=1)
+
+    def test_graph_marks_nodes_and_edges_for_hover_highlighting(self):
+        self.record("unit", "U1", "--name", "a")
+        self.record("unit", "U2", "--name", "b", "--deps", "U1")
+        dashboard = self.read("dashboard.html")
+        self.assertIn('data-id="U2"', dashboard)
+        self.assertIn('data-from="U1" data-to="U2"', dashboard)
+        self.assertIn("mouseover", dashboard)
+
+    def test_graph_keeps_its_scroll_position_across_reloads(self):
+        self.record("unit", "U1", "--name", "a")
+        dashboard = self.read("dashboard.html")
+        self.assertIn('sessionStorage.setItem("graphScroll"', dashboard)
+        self.assertIn('sessionStorage.getItem("graphScroll")', dashboard)
+
+    def test_tooltip_shows_stage_running_agents_tests_and_findings(self):
+        self.record("unit", "U1", "--name", "Parser", "--stage", "Implement", "--round", "2", "--tests", "12", "1")
+        self.record("start", "U1 implementer", "--model", "sonnet", "--task", "build")
+        self.record("finding", "--unit", "U1", "--critic", "code-api", "--text", "bad name")
+        self.assertEqual(
+            self.tooltip("U1"),
+            "U1 Parser\nImplement \u00b7 round 2\nRunning: U1 implementer\nTests: 12 pass, 1 fail \u00b7 1 open finding",
+        )
+
+    def test_running_step_is_not_labelled_critique(self):
+        self.record("step", "before", "spec", "--status", "running")
+        self.assertTrue(self.tooltip("spec").startswith("spec\nRunning"))
+        self.assertNotIn("Critique", self.tooltip("spec"))
+
+    def test_node_detail_holds_only_that_nodes_records(self):
+        self.record("unit", "U1", "--name", "a")
+        self.record("unit", "U10", "--name", "b", "--deps", "U1")
+        self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
+        self.record("start", "U10 tester", "--model", "opus", "--task", "tests")
+        self.record("finding", "--unit", "U10", "--critic", "code-api", "--text", "bad name")
+        first, second = self.detail("U1"), self.detail("U10")
+        self.assertIn("<td>U1 tester</td>", first)
+        self.assertNotIn("U10 tester", first)
+        self.assertNotIn("bad name", first)
+        self.assertNotIn("Started U10", first)
+        self.assertIn("bad name", second)
+        self.assertIn("Started U10", second)
+        self.assertIn("<dt>Depends on</dt><dd>U1</dd>", second)
+
+    def test_unmatched_agents_and_findings_stay_visible(self):
+        self.assertNotIn("Other agents", self.read("dashboard.html"))
+        self.record("start", "researcher", "--model", "haiku", "--task", "notes")
+        self.record("finding", "--unit", "cleanup", "--critic", "code-api", "--text", "stray")
+        dashboard = self.read("dashboard.html")
+        self.assertIn("Other agents", dashboard)
+        self.assertIn("<td>researcher</td>", dashboard)
+        self.assertIn("stray", dashboard)
+
+    def test_pane_opens_on_click_and_is_remembered(self):
+        self.record("unit", "U1", "--name", "a")
+        dashboard = self.read("dashboard.html")
+        self.assertIn('<aside id="pane" class="card" hidden>', dashboard)
+        self.assertIn('sessionStorage.setItem("node"', dashboard)
+        self.assertNotIn("<h2>Build units</h2>", dashboard)
+
+    def test_stage_agents_show_under_their_stage(self):
+        stages = {
+            "Spec": ("product-manager", "spec-user"),
+            "Design": ("system-designer", "design-api"),
+            "UI design": ("ui-designer", "ui-usability"),
+            "Plan": ("planner", "plan-coverage"),
+        }
+        for stage, agents in stages.items():
+            self.record("step", "before", stage, "--status", "done")
+            for agent in agents:
+                self.record("start", agent, "--model", "opus", "--task", "t")
+        for stage, agents in stages.items():
+            for agent in agents:
+                self.assertIn(f"<td>{agent}</td>", self.detail(stage))
+        self.assertNotIn("Other agents", self.read("dashboard.html"))
+
+    def test_agents_named_role_then_unit_show_under_that_unit(self):
+        self.record("unit", "S1", "--name", "a")
+        self.record("unit", "S10", "--name", "b")
+        for agent in ("implementer-S1", "code-security-S1-fix", "tester-S10"):
+            self.record("start", agent, "--model", "sonnet", "--task", "t")
+        self.assertIn("<td>implementer-S1</td>", self.detail("S1"))
+        self.assertIn("<td>code-security-S1-fix</td>", self.detail("S1"))
+        self.assertNotIn("tester-S10", self.detail("S1"))
+        self.assertIn("<td>tester-S10</td>", self.detail("S10"))
+
+    def test_clerk_is_not_listed(self):
+        self.record("start", "clerk", "--model", "haiku", "--task", "notes")
+        self.assertNotIn("Other agents", self.read("dashboard.html"))
+
+    def test_pane_overlays_the_page_and_keeps_its_scroll(self):
+        dashboard = self.read("dashboard.html")
+        self.assertIn("#pane { position: fixed;", dashboard)
+        self.assertIn('sessionStorage.setItem("paneScroll"', dashboard)
+
+    def test_a_reader_never_sees_a_half_written_dashboard(self):
+        before = self.read("dashboard.html")
+        with open(os.path.join(self.records, "dashboard.html")) as open_page:
+            self.record("unit", "U1", "--name", "a")
+            self.assertEqual(open_page.read(), before)
+        self.assertIn("U1", self.read("dashboard.html"))
+
+    def test_pane_has_a_resize_grip_and_remembers_its_width(self):
+        dashboard = self.read("dashboard.html")
+        self.assertIn('<div id="grip" role="separator"', dashboard)
+        self.assertIn('sessionStorage.setItem("paneWidth"', dashboard)
 
 
 if __name__ == "__main__":
