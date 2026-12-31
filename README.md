@@ -29,7 +29,7 @@ zsh/                        -> .zshrc, .zprofile and the Aurora prompt theme
 2. Create the Claude config folders if they don't exist:
 
    ```sh
-   mkdir -p ~/.claude/skills
+   mkdir -p ~/.claude/skills ~/.claude/agents
    ```
 
 3. Symlink the files into `~/.claude`:
@@ -39,6 +39,7 @@ zsh/                        -> .zshrc, .zprofile and the Aurora prompt theme
    ln -sf "$REPO/status_line/statusline.js" ~/.claude/statusline.js
    ln -sf "$REPO/claude_md/CLAUDE.md" ~/.claude/CLAUDE.md
    ln -sfn "$REPO/skills/software-factory" ~/.claude/skills/software-factory
+   ln -sf "$REPO"/skills/software-factory/agent-types/*.md ~/.claude/agents/
    ```
 
    If a real file already exists at either path, back it up or delete it first, otherwise `ln` will not replace it. `ln -sf` replaces an existing symlink.

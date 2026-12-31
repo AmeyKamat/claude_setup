@@ -1,6 +1,6 @@
 # Plan critic: dependencies (sonnet)
 
-Dependencies correct and acyclic, no file overlap between parallel units, interfaces match across units, nothing serialised needlessly.
+Dependencies correct and acyclic, no file overlap between parallel units, interfaces match across units, nothing serialised needlessly. Units are meant to be large (about 200–500 changed lines): do not ask for splits below that.
 
 Read-only except your report and records. Stay in your lens; other critics cover the rest.
 Severity: Critical (wrong result, data loss, exposure), Important (should not ship), Minor.
