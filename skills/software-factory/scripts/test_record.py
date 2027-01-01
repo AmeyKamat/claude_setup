@@ -40,6 +40,13 @@ class RecordTest(unittest.TestCase):
     def tooltip(self, node):
         return re.search(f'data-id="{node}"><title>(.*?)</title>', self.read("dashboard.html"), re.S).group(1)
 
+    def legacy_agent(self, name, model="sonnet"):
+        state = self.state()
+        state["agents"].append({"agent": name, "model": model, "task": "t", "status": "running"})
+        with open(os.path.join(self.records, "state.json"), "w") as f:
+            json.dump(state, f)
+        self.record("phase", "Build")
+
     def report(self, name):
         path = os.path.join(self.records, "reports", name)
         with open(path, "w") as f:
@@ -126,6 +133,7 @@ class RecordTest(unittest.TestCase):
             self.assertIn(shown, dashboard)
 
     def test_agent_start_and_stop_record_tokens(self):
+        self.record("unit", "U1", "--name", "a")
         self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
         self.assertEqual(self.state()["agents"][0]["status"], "running")
         self.record("stop", "U1 tester", "--tokens", "1200")
@@ -134,21 +142,22 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(state["tokens"], [{"agent": "U1 tester", "tokens": 1200}])
 
     def test_dashboard_keeps_each_agents_model_after_it_finishes(self):
+        self.record("unit", "U1", "--name", "a")
         self.record("start", "U1 tester", "--model", "sonnet", "--task", "tests")
-        self.record("start", "Spec spec-user", "--model", "opus")
+        self.record("start", "Spec spec-user", "--model", "opus", "--task", "review")
         self.record("stop", "U1 tester", "--tokens", "1200")
         dashboard = self.read("dashboard.html")
         self.assertIn("<td>U1 tester</td><td>sonnet</td><td>tests</td><td>finished</td><td>1200</td>", dashboard)
-        self.assertIn("<td>Spec spec-user</td><td>opus</td><td></td><td>running</td><td></td>", dashboard)
+        self.assertIn("<td>Spec spec-user</td><td>opus</td><td>review</td><td>running</td><td></td>", dashboard)
 
     def test_resumed_agent_has_one_row(self):
-        self.record("start", "planner", "--model", "opus")
-        self.record("stop", "planner", "--tokens", "10")
-        self.record("start", "planner", "--model", "opus")
+        self.record("start", "Plan planner", "--model", "opus", "--task", "t")
+        self.record("stop", "Plan planner", "--tokens", "10")
+        self.record("start", "Plan planner", "--model", "opus", "--task", "t")
         self.assertEqual([a["status"] for a in self.state()["agents"]], ["running"])
 
     def test_only_rulings_become_decisions(self):
-        self.record("start", "a", "--model", "haiku")
+        self.record("start", "clerk", "--model", "haiku", "--task", "t")
         self.record("ruling", "Keep SQLite")
         self.assertEqual(self.state()["decisions"], ["Keep SQLite"])
         self.assertIn("RULING: Keep SQLite", self.read("progress.md"))
@@ -190,6 +199,20 @@ class RecordTest(unittest.TestCase):
         notes = self.read("handoff.md")
         for shown in ("Keep SQLite", "Check VoiceOver", "U1 code-api: slow"):
             self.assertIn(shown, notes)
+
+    def test_notes_prints_one_section_and_rulings(self):
+        self.handoff("tester", "3 failing tests", "--unit", "U1")
+        self.handoff("tester", "other unit", "--unit", "U2")
+        self.record("ruling", "Keep SQLite")
+        before = self.state()
+        shown = self.record("notes", "--unit", "U1")
+        for expected in ("Keep SQLite", "## U1", "### tester", "3 failing tests"):
+            self.assertIn(expected, shown)
+        self.assertNotIn("other unit", shown)
+        self.assertEqual(self.state(), before)
+
+    def test_notes_for_a_stage_without_notes(self):
+        self.assertEqual(self.record("notes", "--stage", "Plan").strip(), "no notes for Plan")
 
     def test_empty_handoff_note_is_refused(self):
         self.handoff("planner", "  \n", code=1)
@@ -374,7 +397,7 @@ class RecordTest(unittest.TestCase):
         for stage, agents in stages.items():
             self.record("step", "before", stage, "--status", "done")
             for agent in agents:
-                self.record("start", agent, "--model", "opus", "--task", "t")
+                self.legacy_agent(agent, "opus")
         for stage, agents in stages.items():
             for agent in agents:
                 self.assertIn(f"<td>{agent}</td>", self.detail(stage))
@@ -384,7 +407,7 @@ class RecordTest(unittest.TestCase):
         self.record("unit", "S1", "--name", "a")
         self.record("unit", "S10", "--name", "b")
         for agent in ("implementer-S1", "code-security-S1-fix", "tester-S10"):
-            self.record("start", agent, "--model", "sonnet", "--task", "t")
+            self.legacy_agent(agent)
         self.assertIn("<td>implementer-S1</td>", self.detail("S1"))
         self.assertIn("<td>code-security-S1-fix</td>", self.detail("S1"))
         self.assertNotIn("tester-S10", self.detail("S1"))
@@ -410,6 +433,42 @@ class RecordTest(unittest.TestCase):
         dashboard = self.read("dashboard.html")
         self.assertIn('<div id="grip" role="separator"', dashboard)
         self.assertIn('sessionStorage.setItem("paneWidth"', dashboard)
+
+    def test_start_refuses_a_name_that_is_not_target_then_role(self):
+        self.record("unit", "U1", "--name", "a")
+        for name in ("tester", "implementer-U1", "U2 tester", "U1"):
+            self.record("start", name, "--model", "sonnet", "--task", "t", code=1)
+        for name in ("U1 tester", "Spec spec-user", "UI design ui-designer", "Final holistic", "clerk", "researcher", "lead"):
+            self.record("start", name, "--model", "sonnet", "--task", "t")
+
+    def test_start_requires_a_model_and_task(self):
+        self.record("unit", "U1", "--name", "a")
+        self.record("start", "U1 tester", "--model", "sonnet", code=1)
+        self.record("start", "U1 tester", "--model", "", "--task", "t", code=1)
+
+    def test_next_lists_units_whose_deps_are_done_and_files_are_free(self):
+        self.record("unit", "U1", "--name", "a", "--files", "a.py", "--stage", "Done")
+        self.record("unit", "U2", "--name", "b", "--files", "b.py", "--stage", "Implement")
+        self.record("unit", "U3", "--name", "c", "--files", "b.py,c.py", "--deps", "U1")
+        self.record("unit", "U4", "--name", "d", "--files", "d.py", "--deps", "U1")
+        self.record("unit", "U5", "--name", "e", "--files", "d.py")
+        self.record("unit", "U6", "--name", "f", "--files", "f.py", "--deps", "U2")
+        self.assertEqual(self.record("next", "--cap", "3").split("\n")[:-1], ["start U4"])
+
+    def test_next_stays_under_the_cap(self):
+        for number in (1, 2, 3):
+            self.record("unit", f"U{number}", "--name", "a", "--files", f"{number}.py")
+        self.assertEqual(self.record("next", "--cap", "2"), "start U1\nstart U2\n")
+
+    def test_next_says_to_park_after_two_rounds_of_wanted_changes(self):
+        self.record("unit", "U1", "--name", "a", "--stage", "Critique")
+        self.record("verdict", "--unit", "U1", "--critic", "code-api", "--round", "1", "--changes", "0", "1")
+        self.assertNotIn("park", self.record("next", "--cap", "3"))
+        self.record("verdict", "--unit", "U1", "--critic", "code-api", "--round", "2", "--changes", "0", "1")
+        self.assertIn("park U1", self.record("next", "--cap", "3"))
+        self.record("step", "before", "Spec", "--status", "running")
+        self.record("verdict", "--stage", "Spec", "--critic", "spec-user", "--round", "2", "--changes", "1", "0")
+        self.assertIn("park Spec", self.record("next", "--cap", "3"))
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 
 ## Workflow
 - When something goes sideways, stop and re-plan — don't keep pushing
+- When asked to reduce concurrency, only limit new dispatches. Never stop running agents
 - After finishing a task: run typecheck, tests, and lint before calling it done
 - Every new GitHub repo must have CLAUDE.md, .gitignore and README.md
 

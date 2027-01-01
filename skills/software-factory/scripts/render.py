@@ -13,6 +13,8 @@ STAGE_AGENTS = {
     "design": ("design-", "system-designer"),
     "ui design": ("ui-",),
     "plan": ("plan-", "planner"),
+    "holistic": ("final holistic",),
+    "retrospective": ("final retrospective",),
 }
 
 CRITIC_LABELS = {"functionality": "Functionality", "security": "Security", "api_design": "API design", "code_quality": "Code quality"}

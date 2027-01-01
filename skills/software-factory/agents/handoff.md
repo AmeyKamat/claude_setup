@@ -2,7 +2,11 @@
 
 Agents talk only through these notes. Every agent reads and writes them.
 
-Before you start, read the sections for your stage or unit in `handoff.md` in the records folder: the `to <your role>` note gives your inputs, output path and facts; the others say what was found and done. Authors and critics also read `research.md` first and open source files only for exact detail it lacks.
+Before you start, read the notes for your stage or unit, not the whole of `handoff.md`:
+
+`python3 <skill dir>/scripts/record.py notes <records dir> --stage <name>` (or `--unit <id>`)
+
+It prints that section and the rulings. The `to <your role>` note gives your inputs, output path and facts; the others say what was found and done. Authors and critics also read `research.md` first and open source files only for exact detail it lacks.
 
 Before your final reply, leave a note for whoever comes next: at most 10 lines (the planner adds one per unit) with your output paths, counts, decisions the output does not show, concerns, and what is unfinished. Write it with:
 

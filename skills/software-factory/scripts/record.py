@@ -60,14 +60,28 @@ def write_handoff(records, state):
         if items:
             lines += ["", f"## {title}", "", *(f"- {item}" for item in items)]
     for target in dict.fromkeys(note["target"] for note in state["handoffs"]):
-        lines += ["", f"## {target}"]
-        for note in state["handoffs"]:
-            if note["target"] == target:
-                lines += ["", f"### {note['by']} ({note['time']})", "", note["text"]]
+        lines += note_section(state, target)
     path = os.path.join(records, "handoff.md")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(path + ".tmp", path)
+
+
+def note_section(state, target):
+    lines = ["", f"## {target}"]
+    for note in state["handoffs"]:
+        if note["target"] == target:
+            lines += ["", f"### {note['by']} ({note['time']})", "", note["text"]]
+    return lines
+
+
+def notes(args):
+    state = load(args.records)
+    target = args.unit or args.stage
+    rulings = ["## Rulings", "", *(f"- {item}" for item in state["decisions"])] if state["decisions"] else []
+    found = any(note["target"] == target for note in state["handoffs"])
+    section = note_section(state, target) if found else ["", f"no notes for {target}"]
+    print("\n".join(rulings + section).strip())
 
 
 def find(items, key, value):
@@ -84,6 +98,11 @@ def find_or_add(items, key, value, defaults):
 
 def stage_entry(steps, name):
     return find_or_add(steps, "name", name, {"status": "pending", "round": 1, "critics": {}, "history": []})
+
+
+STAGES = ("Spec", "Design", "UI design", "Plan", "Final")
+NO_TARGET = ("clerk", "researcher", "lead")
+RUNNING = ("Tests", "Implement", "Critique")
 
 
 def init(args):
@@ -128,6 +147,8 @@ def unit(state, args):
     changes = {key: value for key, value in given.items() if value is not None}
     if args.deps is not None:
         changes["deps"] = [d for d in args.deps.split(",") if d]
+    if args.files is not None:
+        changes["files"] = [f for f in args.files.split(",") if f]
     if args.tests:
         changes["tests"] = {"pass": args.tests[0], "fail": args.tests[1]}
     entry.update(changes)
@@ -150,10 +171,48 @@ def step(state, args):
     return f"{args.name}: {entry['status']}{result}"
 
 
+def named_for_target(state, name):
+    targets = [*STAGES, *(u["id"] for u in state["units"]), *(s["name"] for s in state["after_units"])]
+    return any(name.casefold().startswith(f"{t.casefold()} ") and name[len(t) + 1:].strip() for t in targets)
+
+
 def start(state, args):
+    if not args.model.strip() or not args.task.strip():
+        sys.exit("start needs a --model and a --task")
+    if args.agent not in NO_TARGET and not named_for_target(state, args.agent):
+        sys.exit(f"name {args.agent!r} as '<stage or unit> <role>', e.g. 'U1 tester' (add the unit first)")
     entry = find_or_add(state["agents"], "agent", args.agent, {})
     entry.update({"model": args.model, "task": args.task, "status": "running"})
     return f"Started {args.agent} ({args.model})"
+
+
+def stuck(entry):
+    return entry.get("round", 1) >= 2 and "changes wanted" in entry.get("critics", {}).values()
+
+
+def ready_units(state, cap):
+    units = state["units"]
+    done = {u["id"] for u in units if u["stage"] == "Done"}
+    running = [u for u in units if u["stage"] in RUNNING]
+    busy = {path for u in running for path in u.get("files", [])}
+    ready = []
+    for u in units:
+        files = set(u.get("files", []))
+        if len(running) + len(ready) >= cap:
+            break
+        if u["stage"] != "Waiting" or not set(u["deps"]) <= done or files & busy:
+            continue
+        ready.append(u["id"])
+        busy |= files
+    return ready
+
+
+def next_actions(args):
+    state = load(args.records)
+    parked = [s["name"] for s in state["before_units"] if stuck(s) and s.get("status") not in ("done", "parked")]
+    parked += [u["id"] for u in state["units"] if stuck(u) and u["stage"] not in ("Done", "Parked")]
+    lines = [f"park {target}" for target in parked] + [f"start {key}" for key in ready_units(state, args.cap)]
+    print("\n".join(lines) or "nothing to start")
 
 
 def stop(state, args):
@@ -376,6 +435,7 @@ def parser():
     sub.add_argument("--name")
     sub.add_argument("--deps")
     sub.add_argument("--critics")
+    sub.add_argument("--files")
     sub.add_argument("--stage", choices=["Waiting", "Tests", "Implement", "Critique", "Done", "Parked"])
     sub.add_argument("--round", type=int)
     sub.add_argument("--tests", nargs=2, type=int, metavar=("PASS", "FAIL"))
@@ -423,6 +483,13 @@ def parser():
     sub.add_argument("--by", required=True)
     sub.add_argument("--file", required=True)
 
+    sub = command("notes", notes)
+    target = sub.add_mutually_exclusive_group(required=True)
+    target.add_argument("--stage", choices=STAGES)
+    target.add_argument("--unit")
+
+    command("next", next_actions).add_argument("--cap", type=int, required=True)
+
     command("check", check).add_argument("--repo", default=".")
 
     sub = command("snapshot", snapshot)
@@ -438,7 +505,7 @@ def parser():
 
 def main():
     args = parser().parse_args()
-    if args.handler in (init, check, snapshot, diff):
+    if args.handler in (init, notes, next_actions, check, snapshot, diff):
         args.handler(args)
         return
     with locked(args.records):

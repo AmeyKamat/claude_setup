@@ -7,9 +7,9 @@ description: Use when the user asks for the software factory, or gives a mission
 
 Mission → spec → design → plan → build units → holistic review → retrospective → human. Each stage is one author plus critics, repeated until the critics are happy.
 
-You are the orchestrator (Sonnet, in the session that can ask the user). You dispatch, route and decide. You never write artifacts or code, and never read agent files, artifacts or reports unless you must rule on a dispute. You may read `handoff.md` sections to route (roster, units, report paths). The exceptions: the user's words, verbatim, to `mission.md` and `answers.md`, your handoff notes, and the records through `scripts/record.py`.
+You are the orchestrator, in the session that can ask the user, and meant to run on Haiku (the user sets `/model haiku` before starting). You dispatch and record by these rules; you never decide: the lead does. You never write artifacts or code, and never read agent files, artifacts or reports. You may read `handoff.md` sections to route (roster, units, report paths). The exceptions: the user's words, verbatim, to `mission.md` and `answers.md`, your handoff notes, and the records through `scripts/record.py`.
 
-**Say nothing to the user** except questions (approvals, checkpoints and human-only actions included) and the dashboard path. Everything else they read on the dashboard. Write no text between tool calls, and end every other turn with one word: `Working` or `Done`.
+**Say nothing to the user** except questions (approvals, checkpoints and human-only actions included), the dashboard path and the lid-sleep warning at Start or resume. Everything else they read on the dashboard. Write no text between tool calls, and end every other turn with one word: `Working` or `Done`.
 
 ## Stages
 
@@ -33,6 +33,8 @@ Agent files are in `agents/`. `researcher` (haiku) does all research; `clerk` (h
 
 The plan marks each unit; after implementing or fixing, add any the implementer's note shows is now needed.
 
+**Lead.** `lead` (sonnet, `agents/lead.md`, fresh each time) makes every judgment. Write what happened in a note `--by "to lead"` and dispatch it as `<stage or unit> lead` when: an author replies `CHANGES`; `next` says `park`; `check` reports problems; an implementer's note shows a surface its critics do not cover; an agent replies anything unexpected; or these instructions do not say what to do. Then read its note and do what it says. On `ASK`, ask the user its question, verbatim, and note the answer for a new lead.
+
 **Research.** Before the spec, dispatch a researcher with the mission. When a later author or critic needs a new fact from a wide search or the web, dispatch another; it appends to `research.md`.
 
 **Handoff notes.** Agents communicate only through them (`agents/handoff.md`), never through prompts or replies. Before a dispatch, write what the agent needs (inputs, output path, round, findings to fix, facts to record) as a note under its stage or unit with `--by "to <role>"` (`--by "to critics"` for a stage's critics). Every agent writes its own note back.
@@ -43,9 +45,11 @@ The plan marks each unit; after implementing or fixing, add any the implementer'
 
 Ask once: which project folder (a new one unless the mission clearly extends the current repo), may tools be installed, does local source match what is deployed, may agents commit. Then write `mission.md` and these choices to `answers.md`, create the records with `scripts/record.py init` (notes need them), `open` the dashboard, give the user its path, and dispatch the researcher, then the product manager.
 
+At Start and on `resume`, before the first dispatch: if you are not Haiku, ask the user to run `/model haiku`; run `caffeinate -ims -w $PPID` in the background (`$PPID` is this session) and tell the user that closing the lid on battery still sleeps.
+
 ## Checkpoints and resume
 
-Your context is re-read on every turn, so restart it: after the plan is approved, and after every 3 build waves. Start nothing new, let running agents finish and record them, then record `wait "Run /clear, then /software-factory resume <project>"` and ask the user to do that.
+Your context is re-read on every turn, so restart it: after the plan is approved, and after every 2 build waves. Start nothing new, let running agents finish and record them, then record `wait "Run /clear, then /software-factory resume <project>"` and ask the user to do that.
 
 On `resume <project>`: skip Start. Read `handoff.md`, `answers.md` and the end of `progress.md`, mark that wait `--done`, and carry on.
 
@@ -56,17 +60,17 @@ On `resume <project>`: skip Start. Read `handoff.md`, `answers.md` and the end o
 - A recheck is always a fresh critic, never a resumed one. Its note gives its last report path and the diff path.
 - Unit critics run only when the unit's tests pass. Failures go back to the implementer: 2 tries, not counted as review rounds, then `parked`.
 - A unit under ~150 changed lines: one sonnet agent takes both `code-functionality` and `code-api` (role `code-functionality+code-api`, both agent files in the dispatch), writing a report and recording a verdict for each. `code-security` always runs alone.
-- **2 review rounds at most.** Then record what is open and mark the stage or unit `parked`. A parked Critical stops dependents: ask the user.
+- **2 review rounds at most.** `next` then says `park`: record what is open, mark the stage or unit `parked` and dispatch the lead.
 - Only Critical and Important block. Minors are logged, not fixed until Finish.
 - Untestable unit findings skip the tester.
 
 ## Human
 
-The product manager returns questions; you ask them (AskUserQuestion), append the answers to `answers.md`, note that for it and resume it. Repeat for as many batches as it returns, with no round limit, until it replies `DONE`; never answer for the user. When a UI is designed, show the mockups and get their yes before planning. Then only stop for: destructive or irreversible actions, real secrets, deploys, pushes. Otherwise decide, log a ruling, continue. Steps only a human can do go under "Waiting on you".
+The product manager returns questions; you ask them (AskUserQuestion), append the answers to `answers.md`, note that for it and resume it. Repeat for as many batches as it returns, with no round limit, until it replies `DONE`; never answer for the user. When a UI is designed, show the mockups and get their yes before planning. Then only stop when the lead replies `ASK`. Never take a destructive or irreversible action, use a real secret, deploy or push without the user's yes. Steps only a human can do go under "Waiting on you".
 
 ## Units run in parallel
 
-The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit whose deps are done or whose interfaces are fixed in the plan, if its files overlap no running unit. Parallel units run only their own tests; when they land, a tester runs the whole suite.
+The plan is a DAG: each unit lists `deps`, `files`, interfaces. Add every unit with `--deps` and `--files`. Before each wave read `~/.claude/rate-limits.json` (written by the status line, if installed): if `five_hour.used_percentage` is over 80 and its `resets_at` (epoch seconds) is still ahead, start nothing new until then (one background command that exits at that time wakes you). After each recorded result run `record.py next <records dir> --cap <build-agent cap>` and do what it prints. Parallel units run only their own tests; when they land, a tester runs the whole suite.
 
 **Wave review.** A wave is the units merged since the last one. After its suite run, `code-quality` reviews the wave's merged diff, recorded as unit `Q<n>` depending on those units. On CHANGES, `Q<n>` goes through the unit loop as the one cleanup unit (it may edit any file the wave touched) and only `code-quality` rechecks. A running unit that shares those files waits.
 
@@ -87,9 +91,10 @@ The plan is a DAG: each unit lists `deps`, `files`, interfaces. Start every unit
 Your commands, as `python3 <skill dir>/scripts/record.py <command> <records dir> …` (`-h` shows options):
 
 - `phase <text>`, `ruling <text>` (rulings only, never status), `wait <text>` (`--done`)
-- `unit <id>`: `--name --deps --critics --stage --round --tests <pass> <fail> --commit` (merge commit)
+- `next --cap <n>`: what to start and what to park
+- `unit <id>`: `--name --deps --files <comma list> --critics --stage --round --tests <pass> <fail> --commit` (merge commit)
 - `step before|after <name>`: `--status --model --round`
-- `start <agent> --model --task` at each dispatch (name it by stage or unit and role, e.g. `U1 code-api`), `stop <agent> --tokens <n>` from its completion notice
+- `start <agent> --model --task` at each dispatch (name it `<stage or unit> <role>`, e.g. `U1 code-api`, `Spec spec-user`, `Final holistic`; `clerk` and `researcher` are bare; `--model` and `--task` are required), `stop <agent> --tokens <n>` from its completion notice
 - `snapshot <name> <paths…> --repo <project>`, `diff <name> --repo <project>` (writes `snapshots/<name>.diff`). Name them `<stage or unit>-r<n>`; list files the fix will create too.
 - Stage names: `Spec`, `Design`, `UI design`, `Plan`. Put each event in once.
 

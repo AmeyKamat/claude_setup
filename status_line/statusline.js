@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 const { execFileSync } = require("child_process");
+const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
 const WARN_AT = 60;
+const WARN_TOKENS = 150000;
 const QUOTA_WARN_AT = 80;
 const BAR_WIDTH = 10;
 const RED = "\x1b[31m";
@@ -11,13 +13,29 @@ const RESET = "\x1b[0m";
 
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
-process.stdin.on("end", () => process.stdout.write(render(parse(input))));
+process.stdin.on("end", () => {
+  const data = parse(input);
+  saveRateLimits(data.rate_limits);
+  process.stdout.write(render(data));
+});
 
 function parse(text) {
   try {
     return JSON.parse(text);
   } catch {
     return {};
+  }
+}
+
+function saveRateLimits(limits) {
+  if (!limits) return;
+  const file = path.join(os.homedir(), ".claude", "rate-limits.json");
+  const temp = `${file}.${process.pid}`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(limits));
+    fs.renameSync(temp, file);
+  } catch {
+    // The status line must still render.
   }
 }
 
@@ -65,12 +83,18 @@ function progressBar(pct) {
   return "█".repeat(filled) + "░".repeat(BAR_WIDTH - filled);
 }
 
+function contextTokens(data) {
+  const usage = data.context_window?.current_usage;
+  if (!usage) return 0;
+  return (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+}
+
 function contextPart(data) {
   const used = data.context_window?.used_percentage;
   if (used == null) return "🧠 –";
   const pct = Math.min(100, Math.max(0, Math.round(used)));
   const text = `🧠 ${progressBar(pct)} ${pct}%`;
-  if (pct < WARN_AT) return text;
+  if (pct < WARN_AT && contextTokens(data) < WARN_TOKENS) return text;
   return `${RED}⚠ ${text} – consider /compact or a new session${RESET}`;
 }
 
